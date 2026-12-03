@@ -1,0 +1,8 @@
+[
+  {"name":"ChatGPT","description":"مساعد ذكاء اصطناعي للكتابة والتعلم والبرمجة وتوليد الأفكار.","image":"","category":"ذكاء اصطناعي","links":[{"label":"زيارة الموقع","url":"https://chatgpt.com"}]},
+  {"name":"Perplexity","description":"محرك بحث بالذكاء الاصطناعي يعطيك الإجابة مع المصادر.","image":"","category":"ذكاء اصطناعي","links":[{"label":"زيارة الموقع","url":"https://www.perplexity.ai"}]},
+  {"name":"Canva","description":"صمّم منشورات وأغلفة وعروضاً احترافية بقوالب جاهزة.","image":"","category":"تصميم","links":[{"label":"زيارة الموقع","url":"https://www.canva.com"}]},
+  {"name":"Remove.bg","description":"أزل خلفية أي صورة في ثوانٍ وبدون برامج.","image":"","category":"تصميم","links":[{"label":"زيارة الموقع","url":"https://www.remove.bg"}]},
+  {"name":"CapCut","description":"محرر فيديو سهل وقوي للريلز والفيديوهات القصيرة.","image":"","category":"فيديو","links":[{"label":"زيارة الموقع","url":"https://www.capcut.com"},{"label":"تحميل","url":"https://www.capcut.com/download"}]},
+  {"name":"Notion","description":"نظّم ملاحظاتك ومهامك ومشاريعك في مساحة واحدة.","image":"","category":"إنتاجية","links":[{"label":"زيارة الموقع","url":"https://www.notion.so"}]}
+]
