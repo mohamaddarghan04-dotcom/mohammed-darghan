@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>إدارة الموقع | MOHAMMED DARGHAN</title>
+<link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<div class="ov-head"><h2>لوحة الإدارة</h2><span class="acts" style="width:auto;margin:0"><button id="logout" class="btn ghost sm" type="button" hidden>خروج</button><a class="btn ghost sm" href="../">عرض الموقع</a></span></div>
+<main class="ov-body" id="app"><p class="note">جارٍ التحميل...</p></main>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script>
+(() => {
+"use strict";
+const $ = s => document.querySelector(s), KEY = "md_gh", KINDS = ["apps", "prompts"], LBL = ["زيارة الموقع", "تحميل"];
+const svg = s => "data:image/svg+xml;utf8," + encodeURIComponent(s);
+const GLOBE = svg("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='#2563ff' stroke-width='1.5'><circle cx='12' cy='12' r='9'/><path d='M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18'/></svg>");
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const btn = (x, c, f) => { const b = el("button", "btn " + (c || ""), x); b.type = "button"; if (f) b.onclick = f; return b; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const hex = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join("");
+const readG = () => { try { const g = JSON.parse(localStorage.getItem(KEY)); return g && g.token && g.owner && g.repo ? g : null; } catch (e) { return null; } };
+let G = null, D = { apps: [], prompts: [] }, SHA = { apps: "", prompts: "" }, view = "apps", layers = 0, tt; const local = {};
+const app = $("#app");
+
+function toast(m) { const t = $("#toast"); t.textContent = m; t.classList.add("show"); clearTimeout(tt); tt = setTimeout(() => t.classList.remove("show"), 2800); }
+const b64e = s => { let t = ""; new TextEncoder().encode(s).forEach(c => { t += String.fromCharCode(c); }); return btoa(t); };
+const b64d = s => { const t = atob(s.replace(/\s/g, "")), u = new Uint8Array(t.length); for (let i = 0; i < t.length; i++) u[i] = t.charCodeAt(i); return new TextDecoder().decode(u); };
+const blobB64 = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1]); r.onerror = no; r.readAsDataURL(b); });
+function copyText(t) {
+  if (navigator.clipboard && window.isSecureContext) return navigator.clipboard.writeText(t);
+  return new Promise((ok, no) => { const ta = el("textarea"); ta.value = t; ta.style.cssText = "position:fixed;opacity:0"; document.body.append(ta); ta.select(); try { document.execCommand("copy") ? ok() : no(); } catch (e) { no(e); } ta.remove(); });
+}
+
+/* ---------- GitHub API ---------- */
+async function gh(method, path, body) {
+  let r;
+  try {
+    r = await fetch("https://api.github.com/repos/" + G.owner + "/" + G.repo + path, { method, cache: "no-store", body: body ? JSON.stringify(body) : undefined,
+      headers: Object.assign({ Authorization: "Bearer " + G.token, Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28" }, body ? { "Content-Type": "application/json" } : {}) });
+  } catch (e) { throw new Error("تعذر الاتصال بـ GitHub. تحقق من الإنترنت."); }
+  let j = null; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) {
+    const m = r.status === 401 ? "رمز الدخول غير صحيح أو منتهي." : r.status === 403 ? "GitHub رفض الطلب (صلاحية أو حدّ الاستعمال)." : r.status === 404 ? "غير موجود. تحقق من اسم الحساب/المستودع وصلاحيات الرمز." : (r.status === 409 || r.status === 422) ? "تغيّر الملف على GitHub. أعد تحميل الصفحة وحاول من جديد." : "خطأ من GitHub (" + r.status + ")";
+    throw Object.assign(new Error(m), { status: r.status });
+  }
+  return j;
+}
+const put = (path, b64, sha, msg) => gh("PUT", "/contents/" + path, Object.assign({ message: msg, content: b64, branch: G.branch }, sha ? { sha } : {}));
+function fix(k, i) {
+  i.id = i.id || uid(); i.category = i.category || ""; i.image = i.image || "";
+  if (k === "apps") { i.name = i.name || ""; i.description = i.description || ""; i.links = Array.isArray(i.links) ? i.links : []; } else { i.title = i.title || ""; i.prompt = i.prompt || ""; }
+  return i;
+}
+async function loadData() {
+  for (const k of KINDS) {
+    const j = await gh("GET", "/contents/" + k + ".json?ref=" + G.branch); SHA[k] = j.sha;
+    let a; try { a = JSON.parse(b64d(j.content)); } catch (e) { throw new Error("الملف " + k + ".json غير صالح."); }
+    D[k] = (Array.isArray(a) ? a : []).filter(x => x && typeof x === "object").map(x => fix(k, x));
+  }
+}
+async function sweep() { // delete uploaded images no item uses any more (only files this admin created)
+  let list; try { list = await gh("GET", "/contents/images/uploads?ref=" + G.branch); } catch (e) { return; }
+  const used = new Set(); KINDS.forEach(k => D[k].forEach(i => i.image && used.add(i.image)));
+  for (const f of list) if (f.type === "file" && /^[0-9a-f]{16}\.(jpg|png|webp)$/.test(f.name) && !used.has("images/uploads/" + f.name))
+    await gh("DELETE", "/contents/images/uploads/" + f.name, { message: "حذف صورة غير مستعملة", sha: f.sha, branch: G.branch });
+}
+async function commit(k, list) {
+  const old = D[k]; D[k] = list;
+  try { const r = await put(k + ".json", b64e(JSON.stringify(list, null, 2) + "\n"), SHA[k], "تحديث " + k + ".json من لوحة الإدارة"); SHA[k] = r.content.sha; }
+  catch (e) { D[k] = old; if (e.status === 409 || e.status === 422) { try { await loadData(); } catch (x) {} } throw e; }
+  try { await sweep(); } catch (e) {}
+}
+
+/* ---------- helpers for UI ---------- */
+const cats = k => { const s = new Set(); D[k].forEach(i => i.category && s.add(i.category)); return [...s]; };
+const imgSrc = p => local[p] || (/^(https?:|data:|blob:)/.test(p) ? p : "../" + p);
+const host = a => { try { return new URL(a.links[0].url).hostname; } catch (e) { return ""; } };
+function icon(a, name) {
+  const i = new Image(), h = host(a); let n = 0;
+  i.className = "ico"; i.width = i.height = 72; i.alt = name || ""; i.decoding = "async";
+  i.onerror = () => { if (!n++ && h && !a.image) i.src = "https://icons.duckduckgo.com/ip3/" + h + ".ico"; else { i.onerror = null; i.src = GLOBE; } };
+  i.src = a.image ? imgSrc(a.image) : (h ? "https://www.google.com/s2/favicons?domain=" + h + "&sz=128" : GLOBE);
+  return i;
+}
+function resize(file, size) {
+  return new Promise((ok, no) => {
+    const u = URL.createObjectURL(file), im = new Image();
+    im.onload = () => {
+      const c = el("canvas"); c.width = c.height = size; const x = c.getContext("2d"); x.fillStyle = "#fff"; x.fillRect(0, 0, size, size);
+      const k = Math.min(size / im.width, size / im.height), w = im.width * k, h = im.height * k;
+      x.drawImage(im, (size - w) / 2, (size - h) / 2, w, h); URL.revokeObjectURL(u); c.toBlob(b => b ? ok(b) : no(), "image/jpeg", 0.88);
+    };
+    im.onerror = () => { URL.revokeObjectURL(u); no(); }; im.src = u;
+  });
+}
+const fld = (t, n) => { const w = el("label", "fld"); w.append(el("span", "", t), n); return w; };
+function layer(title) {
+  const o = el("div", "overlay"), h = el("div", "ov-head"), body = el("div", "ov-body");
+  const close = () => { o.remove(); if (!--layers) document.body.style.overflow = ""; };
+  h.append(el("h2", "", title), btn("إغلاق", "ghost sm", close)); o.append(h, body); document.body.append(o); layers++; document.body.style.overflow = "hidden";
+  return { body, close };
+}
+
+/* ---------- screens ---------- */
+function authScreen(msg) {
+  app.textContent = ""; $("#logout").hidden = true;
+  const guess = (location.hostname.endsWith(".github.io") ? location.hostname.split(".")[0] : "") + "/" + ((location.pathname.split("/")[1] || "admin") === "admin" ? location.hostname : location.pathname.split("/")[1]);
+  const f = el("div", "form"), repo = el("input"), tok = el("input"); repo.dir = "ltr"; repo.value = guess.indexOf("/") === 0 ? "" : guess; repo.placeholder = "اسم الحساب/اسم المستودع"; tok.type = "password"; tok.dir = "ltr"; tok.placeholder = "github_pat_..."; tok.autocomplete = "off";
+  f.append(el("h3", "", "دخول صاحب الموقع"));
+  if (msg) f.append(el("p", "note", msg));
+  f.append(el("p", "note", "الدخول برمز GitHub خاص بك (Fine-grained token) بصلاحية Contents: Read and write على هذا المستودع فقط. يُحفظ في هذا المتصفح وحده ولا يظهر لأي زائر."), fld("الحساب/المستودع", repo), fld("رمز الدخول (Token)", tok));
+  const go = btn("دخول", "full", async () => {
+    const m = repo.value.trim().match(/^([\w.-]+)\/([\w.-]+)$/); if (!m) return toast("اكتب الحساب/المستودع هكذا: name/repo"); if (!tok.value.trim()) return toast("الصق رمز الدخول");
+    G = { token: tok.value.trim(), owner: m[1], repo: m[2], branch: "main" }; go.disabled = true;
+    try {
+      const r = await gh("GET", ""); if (!r.permissions || !r.permissions.push) throw new Error("هذا الرمز لا يملك صلاحية الكتابة. فعّل Contents: Read and write.");
+      G.branch = r.default_branch || "main"; localStorage.setItem(KEY, JSON.stringify(G)); await boot();
+    } catch (e) { G = null; toast(e.message); go.disabled = false; }
+  });
+  tok.onkeydown = e => { if (e.key === "Enter") go.click(); }; f.append(go); app.append(f);
+}
+async function boot() {
+  G = readG(); if (!G) return authScreen();
+  try { await loadData(); $("#logout").hidden = false; draw(); }
+  catch (e) {
+    if (e.status === 401) { localStorage.removeItem(KEY); G = null; return authScreen("انتهت صلاحية الرمز. أدخل رمزاً جديداً."); }
+    app.textContent = ""; app.append(el("p", "note", e.message), btn("إعادة المحاولة", "full", boot));
+  }
+}
+function draw() {
+  app.textContent = "";
+  const tabs = el("div", "tabs"), box = el("div", "stack");
+  [["apps", "التطبيقات"], ["prompts", "البرومبتات"]].forEach(([k, n]) => { const b = el("button", "", n); b.type = "button"; b.setAttribute("aria-selected", k === view); b.onclick = () => { view = k; draw(); }; tabs.append(b); });
+  app.append(el("p", "note", "كل «حفظ» يُكتب مباشرة في GitHub، ويظهر للزوار بعد حوالي دقيقة."), tabs, box); listView(view, box);
+}
+function listView(k, box) {
+  const isA = k === "apps";
+  box.append(btn(isA ? "+ إضافة تطبيق أو موقع" : "+ إضافة برومبت", "full", () => openForm(k, null)));
+  if (!D[k].length) box.append(el("p", "empty", "لا يوجد محتوى بعد."));
+  D[k].forEach(it => {
+    const nm = isA ? it.name : it.title, r = el("div", "row-i"), g = el("div", "grow"), a = el("div", "acts");
+    if (isA || it.image) r.append(icon(it, nm));
+    g.append(el("strong", "", nm)); if (it.category) g.append(el("span", "cat", it.category));
+    if (!isA) a.append(btn("نسخ", "ghost sm", () => copyText(it.prompt).then(() => toast("تم نسخ البرومبت"), () => toast("تعذر النسخ"))));
+    a.append(btn("تعديل", "ghost sm", () => openForm(k, it)), btn("حذف", "danger sm", async () => {
+      if (!confirm("حذف «" + nm + "» نهائياً؟")) return;
+      try { await commit(k, D[k].filter(x => x.id !== it.id)); toast("تم الحذف"); } catch (e) { toast(e.message); }
+      draw();
+    }));
+    r.append(g, a); box.append(r);
+  });
+}
+function openForm(k, item) {
+  const isA = k === "apps";
+  const d = item ? JSON.parse(JSON.stringify(item)) : { id: uid(), category: "", image: "", ...(isA ? { name: "", description: "", links: [{ label: LBL[0], url: "" }] } : { title: "", prompt: "" }) };
+  const L = layer(item ? (isA ? "تعديل التطبيق" : "تعديل البرومبت") : (isA ? "إضافة تطبيق أو موقع" : "إضافة برومبت")), f = el("div", "form"); L.body.append(f);
+  let pending = null, pendUrl = "", uploaded = "";
+  const pv = el("div", "pv"), file = el("input"); file.type = "file"; file.accept = "image/*"; file.hidden = true;
+  const drawPv = () => { pv.textContent = ""; if (pendUrl) pv.append(icon({ image: pendUrl }, "")); else if (isA || d.image) pv.append(icon(d, "")); else pv.textContent = "بدون صورة"; };
+  const clearPend = () => { if (pendUrl && !Object.values(local).includes(pendUrl)) URL.revokeObjectURL(pendUrl); pending = null; pendUrl = ""; uploaded = ""; };
+  file.onchange = () => { const x = file.files[0]; if (!x) return; resize(x, 160).then(b => { clearPend(); pending = b; pendUrl = URL.createObjectURL(b); drawPv(); }, () => toast("تعذر قراءة الصورة")); file.value = ""; };
+  const pr = el("div", "pvrow"); pr.append(pv, btn("اختيار صورة من الهاتف", "ghost sm", () => file.click()), btn("حذف الصورة", "danger sm", () => { clearPend(); d.image = ""; drawPv(); }), file);
+  f.append(pr, el("p", "hint", isA ? "المعاينة أعلاه قبل الحفظ. بدون صورة يُستعمل شعار الموقع تلقائياً من رابطه." : "الصورة اختيارية. المعاينة أعلاه قبل الحفظ."));
+  const nm = el("input"); nm.value = isA ? d.name : d.title; nm.placeholder = isA ? "مثال: Canva" : "عنوان البرومبت"; f.append(fld(isA ? "اسم التطبيق أو الموقع" : "اسم البرومبت", nm));
+  let ds, ta;
+  if (isA) { ds = el("textarea"); ds.style.minHeight = "80px"; ds.value = d.description; f.append(fld("الوصف", ds)); }
+  const sel = el("select"), nc = el("input"); nc.placeholder = "اسم التصنيف الجديد"; nc.hidden = true;
+  [["", "بدون تصنيف"], ...cats(k).map(c => [c, c]), ["__new", "+ تصنيف جديد..."]].forEach(([v, t]) => { const o = el("option", "", t); o.value = v; sel.append(o); });
+  sel.value = d.category || ""; sel.onchange = () => { nc.hidden = sel.value !== "__new"; if (!nc.hidden) nc.focus(); };
+  const cw = fld("التصنيف", sel); cw.append(nc); f.append(cw);
+  if (isA) {
+    const lk = el("div"), drawL = () => {
+      lk.textContent = "";
+      d.links.forEach((l, i) => {
+        const r = el("div", "lrow"), s = el("select"), u = el("input"), a = el("div", "acts");
+        [...new Set([...LBL, l.label])].forEach(t => { const o = el("option", "", t); o.value = t; s.append(o); });
+        s.value = l.label; s.onchange = () => { l.label = s.value; };
+        u.type = "url"; u.dir = "ltr"; u.placeholder = "https://example.com"; u.value = l.url; u.oninput = () => { l.url = u.value; }; u.onchange = drawPv;
+        const mv = j => () => { [d.links[i], d.links[j]] = [d.links[j], d.links[i]]; drawL(); drawPv(); };
+        if (i > 0) a.append(btn("للأعلى", "ghost sm", mv(i - 1))); if (i < d.links.length - 1) a.append(btn("للأسفل", "ghost sm", mv(i + 1)));
+        a.append(btn("حذف الرابط", "danger sm", () => { d.links.splice(i, 1); drawL(); drawPv(); })); r.append(s, u, a); lk.append(r);
+      });
+    };
+    drawL(); const lw = el("div", "fld"); lw.append(el("span", "", "الروابط (الأول هو الزر الرئيسي)"), lk, btn("+ إضافة رابط آخر", "ghost sm", () => { d.links.push({ label: LBL[0], url: "" }); drawL(); })); f.append(lw);
+  } else { ta = el("textarea"); ta.style.minHeight = "200px"; ta.value = d.prompt; ta.placeholder = "اكتب نص البرومبت كاملاً هنا"; f.append(fld("نص البرومبت", ta)); }
+  drawPv();
+  const acts = el("div", "acts"), save = btn("حفظ", "", async () => {
+    const name = nm.value.trim(); if (!name) return toast(isA ? "اكتب اسم التطبيق" : "اكتب اسم البرومبت");
+    let c = sel.value; if (c === "__new") { c = nc.value.trim(); if (!c) return toast("اكتب اسم التصنيف الجديد"); }
+    if (isA) {
+      const ls = [];
+      for (const l of d.links) {
+        let u = l.url.trim(); if (!u) continue; if (!/^https?:\/\//i.test(u)) u = "https://" + u;
+        try { if (!new URL(u).hostname.includes(".")) throw 0; } catch (e) { return toast("رابط غير صالح: " + l.url); }
+        ls.push({ label: l.label, url: u });
+      }
+      if (!ls.length) return toast("أضف رابطاً واحداً صحيحاً على الأقل");
+      d.links = ls; d.name = name; d.description = ds.value.trim();
+    } else { const t = ta.value.trim(); if (!t) return toast("اكتب نص البرومبت"); d.title = name; d.prompt = t; }
+    d.category = c; save.disabled = true; save.textContent = "جارٍ الحفظ...";
+    try {
+      if (pending && !uploaded) { const p = "images/uploads/" + hex() + ".jpg"; await put(p, await blobB64(pending), "", "إضافة صورة من لوحة الإدارة"); uploaded = p; local[p] = pendUrl; }
+      if (uploaded) d.image = uploaded;
+      const list = D[k].slice(), i = list.findIndex(x => x.id === d.id); if (i < 0) list.unshift(d); else list[i] = d;
+      await commit(k, list); toast("تم الحفظ"); L.close(); draw();
+    } catch (e) { toast(e.message); save.disabled = false; save.textContent = "حفظ"; }
+  });
+  acts.append(save, btn("إلغاء", "ghost", () => { clearPend(); L.close(); })); f.append(acts);
+}
+$("#logout").onclick = () => { localStorage.removeItem(KEY); G = null; boot(); };
+boot();
+})();
+</script>
+</body>
+</html>
