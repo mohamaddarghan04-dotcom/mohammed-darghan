@@ -21,7 +21,7 @@ const el = (t, c, x) => { const e = document.createElement(t); if (c) e.classNam
 const btn = (x, c, f) => { const b = el("button", "btn " + (c || ""), x); b.type = "button"; if (f) b.onclick = f; return b; };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const hex = () => Array.from(crypto.getRandomValues(new Uint8Array(8)), b => b.toString(16).padStart(2, "0")).join("");
-const readG = () => { try { const g = JSON.parse(localStorage.getItem(KEY)); return g && g.token && g.owner && g.repo ? g : null; } catch (e) { return null; } };
+const readG = () => { try { const g = JSON.parse(localStorage.getItem(KEY)); if (g && g.t && Date.now() - g.t > 12 * 36e5) { localStorage.removeItem(KEY); return null; } return g && g.token && g.owner && g.repo ? g : null; } catch (e) { return null; } };
 let G = null, D = { apps: [], prompts: [] }, SHA = { apps: "", prompts: "" }, view = "apps", layers = 0, tt; const local = {};
 const app = $("#app");
 
@@ -43,7 +43,7 @@ async function gh(method, path, body) {
   } catch (e) { throw new Error("تعذر الاتصال بـ GitHub. تحقق من الإنترنت."); }
   let j = null; try { j = await r.json(); } catch (e) {}
   if (!r.ok) {
-    const m = r.status === 401 ? "رمز الدخول غير صحيح أو منتهي." : r.status === 403 ? "GitHub رفض الطلب (صلاحية أو حدّ الاستعمال)." : r.status === 404 ? "غير موجود. تحقق من اسم الحساب/المستودع وصلاحيات الرمز." : (r.status === 409 || r.status === 422) ? "تغيّر الملف على GitHub. أعد تحميل الصفحة وحاول من جديد." : "خطأ من GitHub (" + r.status + ")";
+    const m = method !== "GET" && (r.status === 403 || r.status === 404) ? "الرمز لا يملك صلاحية الكتابة. عدّله في GitHub: Contents ← Read and write." : r.status === 401 ? "رمز الدخول غير صحيح أو منتهي." : r.status === 403 ? "GitHub رفض الطلب (صلاحية أو حدّ الاستعمال)." : r.status === 404 ? "غير موجود. تحقق من اسم الحساب/المستودع وصلاحيات الرمز." : (r.status === 409 || r.status === 422) ? "تغيّر الملف على GitHub. أعد تحميل الصفحة وحاول من جديد." : "خطأ من GitHub (" + r.status + ")";
     throw Object.assign(new Error(m), { status: r.status });
   }
   return j;
@@ -111,13 +111,16 @@ function authScreen(msg) {
   const f = el("div", "form"), repo = el("input"), tok = el("input"); repo.dir = "ltr"; repo.value = guess.indexOf("/") === 0 ? "" : guess; repo.placeholder = "اسم الحساب/اسم المستودع"; tok.type = "password"; tok.dir = "ltr"; tok.placeholder = "github_pat_..."; tok.autocomplete = "off";
   f.append(el("h3", "", "دخول صاحب الموقع"));
   if (msg) f.append(el("p", "note", msg));
-  f.append(el("p", "note", "الدخول برمز GitHub خاص بك (Fine-grained token) بصلاحية Contents: Read and write على هذا المستودع فقط. يُحفظ في هذا المتصفح وحده ولا يظهر لأي زائر."), fld("الحساب/المستودع", repo), fld("رمز الدخول (Token)", tok));
+  f.append(el("p", "note", "الدخول برمز GitHub خاص بك (Fine-grained token) بصلاحية Contents: Read and write على هذا المستودع فقط. يُحفظ في هذا المتصفح وحده لمدة 12 ساعة أو حتى تضغط «خروج»، ولا يظهر لأي زائر."), fld("الحساب/المستودع", repo), fld("رمز الدخول (Token)", tok));
   const go = btn("دخول", "full", async () => {
     const m = repo.value.trim().match(/^([\w.-]+)\/([\w.-]+)$/); if (!m) return toast("اكتب الحساب/المستودع هكذا: name/repo"); if (!tok.value.trim()) return toast("الصق رمز الدخول");
     G = { token: tok.value.trim(), owner: m[1], repo: m[2], branch: "main" }; go.disabled = true;
     try {
-      const r = await gh("GET", ""); if (!r.permissions || !r.permissions.push) throw new Error("هذا الرمز لا يملك صلاحية الكتابة. فعّل Contents: Read and write.");
-      G.branch = r.default_branch || "main"; localStorage.setItem(KEY, JSON.stringify(G)); await boot();
+      const r = await gh("GET", ""); G.branch = r.default_branch || "main"; let wrote = false;
+      try { await put("admin/.write-check", "e30=", "0".repeat(40), "write check"); wrote = true; }
+      catch (e) { if (e.status !== 409 && e.status !== 422) throw new Error("هذا الرمز لا يملك صلاحية الكتابة. عدّله في GitHub: Contents ← Read and write، ثم أعد المحاولة."); }
+      if (wrote) { try { const f = await gh("GET", "/contents/admin/.write-check?ref=" + G.branch); await gh("DELETE", "/contents/admin/.write-check", { message: "cleanup", sha: f.sha, branch: G.branch }); } catch (e) {} }
+      G.t = Date.now(); localStorage.setItem(KEY, JSON.stringify(G)); await boot();
     } catch (e) { G = null; toast(e.message); go.disabled = false; }
   });
   tok.onkeydown = e => { if (e.key === "Enter") go.click(); }; f.append(go); app.append(f);
