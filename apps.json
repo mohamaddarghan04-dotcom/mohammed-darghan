@@ -1,18 +1,5 @@
 [
   {
-    "name": "Canva",
-    "description": "صمّم منشورات وأغلفة وعروضاً احترافية بقوالب جاهزة.",
-    "image": "",
-    "category": "تصميم",
-    "links": [
-      {
-        "label": "زيارة الموقع",
-        "url": "https://www.canva.com"
-      }
-    ],
-    "id": "mx9ldxomsb0h"
-  },
-  {
     "name": "Remove.bg",
     "description": "أزل خلفية أي صورة في ثوانٍ وبدون برامج.",
     "image": "",
