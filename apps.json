@@ -1,18 +1,5 @@
 [
   {
-    "name": "Perplexity",
-    "description": "محرك بحث بالذكاء الاصطناعي يعطيك الإجابة مع المصادر.",
-    "image": "",
-    "category": "ذكاء اصطناعي",
-    "links": [
-      {
-        "label": "زيارة الموقع",
-        "url": "https://www.perplexity.ai"
-      }
-    ],
-    "id": "mx9ldxomuvkp"
-  },
-  {
     "name": "Canva",
     "description": "صمّم منشورات وأغلفة وعروضاً احترافية بقوالب جاهزة.",
     "image": "",
